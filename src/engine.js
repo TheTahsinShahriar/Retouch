@@ -13,6 +13,7 @@
     skip: new Set(), // rule ids that are paused while peeking or editing
     draft: null, // the rule being previewed by the editor
     original: false, // showing the untouched page
+    setDraft: null, // a ready-made set being tried out, or "" for none
     fontDraft: null, // a font swap being tried out
     themeDraft: undefined, // a site design being tried out
     noFonts: false, // true while reading which fonts the page itself uses
@@ -24,10 +25,16 @@
   const cssUrl = (u) => `url("${u.replace(/["\\\n\r]/g, encodeURIComponent)}")`;
 
   // Going through a real style object drops anything that isn't a plain declaration.
+  const SHORT = ['background', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width', 'border-style', 'border-color', 'border-radius', 'border-image',
+    'margin', 'padding', 'inset', 'outline', 'font', 'flex', 'flex-flow', 'gap', 'grid', 'grid-area', 'grid-row', 'grid-column', 'grid-template', 'place-content', 'place-items', 'place-self', 'overflow', 'transition', 'animation', 'mask', 'columns', 'list-style', 'text-decoration', 'scroll-margin', 'scroll-padding'];
   function declarations(css, raw) {
-    scratch.style.cssText = raw || '';
-    for (const [k, v] of Object.entries(css || {})) scratch.style.setProperty(k, v);
-    return [...scratch.style].map((p) => `${p}:${scratch.style.getPropertyValue(p)}!important`).join(';');
+    const s = scratch.style;
+    s.cssText = raw || '';
+    for (const [k, v] of Object.entries(css || {})) s.setProperty(k, v);
+    // A shorthand holding a variable has no values for its parts, only for itself.
+    for (const p of SHORT) if (s.getPropertyValue(p).includes('var(')) s.setProperty(p, s.getPropertyValue(p), 'important');
+    for (const p of [...s]) if (s.getPropertyValue(p)) s.setProperty(p, s.getPropertyValue(p), 'important');
+    return s.cssText;
   }
 
   function valid(sel) {
@@ -60,7 +67,7 @@
   function ruleCss(r) {
     if (!valid(r.sel)) return '';
     if (r.type === 'hide') return `${r.sel}{display:none!important}`;
-    if (r.type === 'style') return `${r.sel}{${declarations(r.css, r.raw)}}`;
+    if (r.type === 'style') return [`${r.sel}{${declarations(r.css, r.raw)}}`, ...Object.entries(r.pseudo || {}).map(([p, css]) => `:is(${r.sel})${p}{${declarations(css)}}`)].join('\n');
     return r.image ? imageCss(r.sel, r.image) : '';
   }
 
@@ -109,7 +116,7 @@
   // A new face is registered under the page's own font name, so nothing on the page has to change.
   // Font data comes from the service worker, which also works where a site blocks outside fonts.
   const faces = new Map(); // key -> { pair, face }
-  const known = {}; // family -> promise of its face list
+  const known = {}; // family and source -> promise of its face list
   const ALL_TEXT = ':is(body,body *):not(code,code *,pre,pre *,kbd,samp,svg,svg *,i,[class*="icon" i],[class*="symbol" i],[class^="fa-"],[class*=" fa-"])';
 
   function fontList() {
@@ -120,7 +127,7 @@
     return E.fontDraft ? [...saved.filter((f) => f.from !== E.fontDraft.from), ...(E.fontDraft.to ? [E.fontDraft] : [])] : saved;
   }
   const faceName = (f) => (f.from === '*' ? `Retouch ${f.to}` : f.from);
-  const pairOf = (f) => `${faceName(f)}|${f.to}`;
+  const pairOf = (f) => `${faceName(f)}|${f.to}|${f.src || ''}`;
 
   function inRange(range, chars) {
     if (!range) return true;
@@ -131,13 +138,14 @@
     });
   }
   E.inRange = inRange;
-  E.faces = (family) => (known[family] ||= RG.send({ op: 'fontFaces', family }).catch((e) => { delete known[family]; throw e; }));
+  E.faces = ({ to, src }) => (known[`${to}|${src || ''}`] ||= RG.send({ op: 'fontFaces', family: to, src }).catch((e) => { delete known[`${to}|${src || ''}`]; throw e; }));
+  E.forgetFaces = () => { for (const k of Object.keys(known)) delete known[k]; };
 
   async function loadFont(f) {
     const pair = pairOf(f);
     const chars = [...new Set((document.body?.textContent || '').slice(0, 400000))].map((c) => c.codePointAt(0));
     if (!chars.length) return;
-    await Promise.all((await E.faces(f.to)).filter((x) => inRange(x.range, chars)).map(async (x) => {
+    await Promise.all((await E.faces(f)).filter((x) => inRange(x.range, chars)).map(async (x) => {
       const id = `${pair}|${x.url}|${x.weight}|${x.style}`;
       if (faces.has(id) || !fontList().some((g) => pairOf(g) === pair)) return;
       const entry = { pair, face: null };
@@ -182,6 +190,8 @@
     const on = E.site.on && !E.original;
     if (window === top) RGRecolor.set(on ? { black: E.site.black, theme: E.themeDraft === undefined ? E.site.theme : E.themeDraft } : {}, E.darkFound);
     RGTweaks.set(on ? E.site.tweaks : null);
+    RGDrops.set(E.site.tweaks?.drops, !on);
+    RGSets.set(E.site.tweaks?.set, !on, E.setDraft);
     setSheet('site', E.site.on && !E.original ? E.site.css : '');
 
     for (const s of hides) document.querySelectorAll(s).forEach(silence);

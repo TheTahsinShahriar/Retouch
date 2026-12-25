@@ -82,20 +82,31 @@
     return [total, ...[...fonts.values()].sort((a, b) => b.count - a.count)];
   }
 
-  // font is an entry from the Google list.
+  // font is an entry from the font list. s is empty when nobody says which alphabets it has.
   function check(info, font) {
-    const missing = info.scripts.filter((s) => !SCRIPTS.find(([n]) => n === s)[2].some((x) => font.s.includes(x)));
+    const missing = !font.s ? [] : info.scripts.filter((s) => !SCRIPTS.find(([n]) => n === s)[2].some((x) => font.s.includes(x)));
     const top = font.v ? font.v[1] : Math.max(...font.w);
     const notes = [];
     if ([...info.weights].some((w) => w >= 600) && top < 600) notes.push('No bold, so Chrome will thicken it');
     if (info.italic && !font.i) notes.push('No italics, so Chrome will slant it');
-    return { missing, notes, ok: !missing.length };
+    return { missing, notes, ok: !missing.length, sure: !!font.s };
   }
 
-  // Letters of the page that no part of the font lists, once its files are known.
-  function missingLetters(info, faces, inRange) {
-    if (faces.some((f) => !f.range)) return [];
+  // A letter the font lacks comes from the next font in the list, so it looks just like that one.
+  const spot = Object.assign(document.createElement('canvas'), { width: 48, height: 48 }).getContext('2d', { willReadFrequently: true });
+  function paint(font, c) {
+    spot.clearRect(0, 0, 48, 48);
+    spot.font = font;
+    spot.fillText(c, 4, 34);
+    return spot.getImageData(0, 0, 48, 48).data.join();
+  }
+  const lacks = (family, c) => ['serif', 'monospace'].every((g) => width(`30px "${family}", ${g}`, c) === width(`30px ${g}`, c))
+    && paint(`30px "${family}", serif`, c) === paint('30px serif', c);
+
+  // Letters of the page that the font can't show, once its files are loaded.
+  function missingLetters(info, faces, inRange, family) {
     const letters = [...info.chars].filter((c) => /[\p{L}\p{N}]/u.test(c));
+    if (faces.some((f) => !f.range)) return letters.slice(0, 500).filter((c) => lacks(family, c));
     return letters.filter((c) => !faces.some((f) => inRange(f.range, [c.codePointAt(0)])));
   }
 

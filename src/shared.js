@@ -12,6 +12,8 @@
     theme: 'auto', // auto, light, dark or black
     accent: 'blue',
     dock: 'bottom',
+    set: '', // a ready-made set for every site: its id, with " own" to keep each site's colour
+    drops: false, // plain dropdowns match the site, on every site
     block: false, // Hide also stops pictures, videos and frames from downloading
     thumbs: true,
     badge: true,
@@ -73,6 +75,11 @@
   };
   const isSvgCode = (s) => /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(s);
 
+  // The parts and states of an element that a style may also change.
+  const PSEUDO = [':hover', ':checked', '::before', ':checked::before', '::-webkit-slider-runnable-track', '::-webkit-slider-thumb',
+    '::picker(select)', '::picker-icon', ' option', ' option:hover', ' option:focus-visible', ' option:checked', ' option:disabled', ' option::checkmark', '::after', '::-webkit-progress-bar', '::-webkit-progress-value', ' th', ' td', ' tbody tr:hover', ' [role="tab"]', ' [role="tab"][aria-selected="true"]', ' > li', ' > li::marker', ' > summary',
+    ' :is([role="menuitem"],[role="option"])', ' :is([role="menuitem"],[role="option"]):hover'];
+
   // Rules can come from files, so everything is rebuilt field by field.
   function cleanRule(r) {
     if (!r || !Object.hasOwn(TYPES, r.type) || !str(r.sel).trim()) return null;
@@ -107,14 +114,20 @@
       out.css = {};
       for (const [k, v] of Object.entries(r.css || {})) if (/^[a-z-]+$/.test(k) && typeof v === 'string') out.css[k] = str(v, 500);
       out.raw = str(r.raw, 10000);
+      const pseudo = {};
+      for (const p of PSEUDO) {
+        const css = Object.fromEntries(Object.entries(r.pseudo?.[p] || {}).filter(([k, v]) => /^[a-z-]+$/.test(k) && typeof v === 'string').map(([k, v]) => [k, str(v, 500)]));
+        if (Object.keys(css).length) pseudo[p] = css;
+      }
+      if (Object.keys(pseudo).length) out.pseudo = pseudo;
     }
     return out;
   }
 
-  // from: a font name the site uses, or "*" for all text. to: a Google Fonts family.
+  // from: a font name the site uses, or "*" for all text. to: a family from Google Fonts, or from src.
   const cleanFonts = (list) => (Array.isArray(list) ? list : [])
-    .filter((f) => str(f?.from) && /^[\w .&'-]{1,80}$/.test(f?.to || '') && !/["\\{}<>\n]/.test(f.from))
-    .map((f) => ({ from: str(f.from, 100), to: f.to, on: f.on !== false }))
+    .filter((f) => str(f?.from) && /^[\p{L}\p{M}\p{N}_ .&'-]{1,80}$/u.test(f?.to || '') && !/["\\{}<>\n]/.test(f.from))
+    .map((f) => ({ from: str(f.from, 100), to: f.to, ...(['fontshare', 'mine'].includes(f.src) && { src: f.src }), on: f.on !== false }))
     .filter((f, i, all) => all.findIndex((x) => x.from === f.from) === i);
 
   // Colour swaps by use (bg, text or line), and scales for corners and text.
@@ -128,6 +141,7 @@
     return out.colors.length || out.radius !== 1 || out.size !== 1 || out.flat ? out : null;
   }
 
+  const SETS = { shadcn: 'shadcn/ui', material: 'Material', ios: 'iOS', fluent: 'Windows' };
   const TWEAKS = {
     quiet: ['Stop autoplay', 'Videos and sounds wait until you press play.'],
     unstick: ['Let headers scroll away', 'Bars that follow you down the page stay at the top.'],
@@ -140,6 +154,8 @@
     if (str(t?.title).trim()) out.title = str(t.title, 200);
     if (/^(https?:|data:image\/)/.test(t?.icon || '')) out.icon = str(t.icon, 200000);
     if (['away', 'all'].includes(t?.newTab)) out.newTab = t.newTab;
+    if (/^((shadcn|material|ios|fluent)( own)?|off)$/.test(t?.set || '')) out.set = t.set;
+    if (['on', 'off'].includes(t?.drops)) out.drops = t.drops;
     for (const k of Object.keys(TWEAKS)) if (t?.[k]) out[k] = true;
     return Object.keys(out).length ? out : null;
   }
@@ -192,5 +208,5 @@
     return res;
   }
 
-  globalThis.RG = { TYPES, DEFAULTS, KEY_LABELS, keyName, siteKey, pagePath, pathMatches, id, safeUrl, svgUrl, isSvgCode, cleanUrl, cleanRule, cleanSite, cleanFonts, cleanTheme, cleanTweaks, TWEAKS, extras, isEmpty, readBackup, title, icon, h, settings, send };
+  globalThis.RG = { TYPES, DEFAULTS, KEY_LABELS, keyName, siteKey, pagePath, pathMatches, id, safeUrl, svgUrl, isSvgCode, cleanUrl, cleanRule, cleanSite, cleanFonts, cleanTheme, cleanTweaks, TWEAKS, SETS, extras, isEmpty, readBackup, title, icon, h, settings, send };
 })();

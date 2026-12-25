@@ -292,8 +292,10 @@
         if (to) css.push(`:where([${at}="${CSS.escape(v)}"]){${at}:${write(to, c[3])}}`);
       }
       if (black && isDark && plain.bg) css.push('html{background-color:#000!important}');
-      if (black && isDark) css.push('[data-retouch-black]{background-color:#000!important}');
+      if (black && isDark) css.push('[data-retouch-black]{background-color:#000!important}[data-retouch-ink=dark],[data-retouch-ink=dark] *{color:#0f0f0f!important}[data-retouch-ink=light],[data-retouch-ink=light] *{color:#f1f1f1!important}');
     }
+    // Just enough contrast to turn the page's grey black.
+    if (black && isDark && Math.max(...page) > 2 && Math.max(...page) < 60) css.push(`[data-retouch-glow]{filter:contrast(${(1 / (1 - Math.max(...page) / 127.5)).toFixed(3)})!important}`);
     if (size !== 1) css.push(`:where(body){font-size:${size}rem}`);
     if (forced) css.push('html{color-scheme:dark!important}');
     return css.join('\n');
@@ -389,8 +391,15 @@
   }
 
   // Some greys can't be traced to a rule. Large areas that are still grey are blacked out one by one.
+  // Pages that never stop changing still get their turn, but not too often.
+  let swept = 0;
+  function planSweep(wait) {
+    if (wait < 100) { clearTimeout(sweeping); sweeping = 0; }
+    sweeping ||= setTimeout(() => { sweeping = 0; swept = performance.now(); sweep(); }, wait < 100 ? wait : Math.max(wait, swept + 2000 - performance.now()));
+  }
+
   function sweep() {
-    for (const el of document.querySelectorAll('[data-retouch-black]')) delete el.dataset.retouchBlack;
+    for (const el of document.querySelectorAll('[data-retouch-black],[data-retouch-ink],[data-retouch-glow]')) { delete el.dataset.retouchBlack; delete el.dataset.retouchInk; delete el.dataset.retouchGlow; }
     if (!black || !isDark) return;
     own('still', '*,*::before,*::after{transition:none!important}');
     const same = (c) => c && c[3] > 0.5 && c.slice(0, 3).every((n, i) => Math.abs(n - page[i]) <= 3);
@@ -403,10 +412,22 @@
       const c = rgba(getComputedStyle(el).backgroundColor);
       if (c && c[3] > 0.5 && surface(c) && Math.max(c[0], c[1], c[2]) > 2) el.dataset.retouchBlack = '';
     }
+    // Backdrops drawn on a canvas, like YouTube's glow around the video, have the page's grey painted in.
+    for (const el of document.querySelectorAll('canvas')) {
+      const b = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      if (b.width * b.height > innerWidth * innerHeight * 0.4 && cs.pointerEvents === 'none' && cs.filter === 'none') el.dataset.retouchGlow = '';
+    }
+    // A design that was switched on from outside can leave a button with its label in its own colour.
+    for (const el of [...document.querySelectorAll('button,a,[role="button"],input[type="submit"]')].slice(0, 1200)) {
+      if (el.dataset.retouchInk) continue;
+      const cs = getComputedStyle(el), bg = rgba(cs.backgroundColor), ink = rgba(cs.color);
+      if (bg && ink && bg[3] > 0.8 && ink[3] > 0.5 && Math.abs(light(bg) - light(ink)) < 0.08 && [0, 1, 2].every((i) => Math.abs(bg[i] - ink[i]) < 40) && el.textContent.trim()) el.dataset.retouchInk = light(bg) > 0.5 ? 'dark' : 'light';
+    }
     own('still', '');
   }
 
   function putBack() {
+    for (const el of document.querySelectorAll('[data-retouch-ink]')) delete el.dataset.retouchInk;
     undoDecls(everyDecl());
     for (const s of sheets.values()) undoMedia(s.media);
     raise(null);
@@ -429,7 +450,7 @@
   // A site's own light/dark switch usually changes a class or attribute at the top of the page.
   const TOP = ['class', 'data-theme', 'data-bs-theme', 'data-mode', 'data-color-mode', 'data-color-scheme', 'data-color-theme', 'theme', 'color-scheme', 'dark'];
   const top2 = new MutationObserver(() => { clearTimeout(again); again = setTimeout(recheck, 80); });
-  const recheck = () => { if (busy()) { readAll(); decide(); paint(); clearTimeout(sweeping); sweeping = setTimeout(sweep, 60); } };
+  const recheck = () => { if (busy()) { readAll(); decide(); paint(); planSweep(60); } };
 
   function refresh() {
     clearTimeout(timer);
@@ -450,7 +471,7 @@
     apply();
     watcher.takeRecords(); // our own writes need no reaction
     top2.takeRecords();
-    if (black && isDark) { clearTimeout(sweeping); sweeping = setTimeout(sweep, 400); }
+    if (black && isDark) planSweep(400);
   }
 
   function start() {
@@ -471,6 +492,7 @@
     clearTimeout(timer);
     clearTimeout(again);
     clearTimeout(sweeping);
+    sweeping = 0;
     timer = 0;
     dirty.clear();
     putBack();
@@ -482,7 +504,7 @@
     roots.add(document);
     isDark = forced = false;
     flag = null;
-    for (const el of document.querySelectorAll('[data-retouch-black]')) delete el.dataset.retouchBlack;
+    for (const el of document.querySelectorAll('[data-retouch-black],[data-retouch-ink],[data-retouch-glow]')) { delete el.dataset.retouchBlack; delete el.dataset.retouchInk; delete el.dataset.retouchGlow; }
   }
 
   // look: { theme, black }. found: how the site's dark design was found last time, so the next page

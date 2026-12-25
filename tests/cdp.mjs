@@ -15,25 +15,34 @@ function findChrome() {
   return found;
 }
 
-export async function launch({ extension = true, size = [1200, 800] } = {}) {
+// Now and then Chrome hangs while starting, mostly when several start at once. A new try gets past that.
+export async function launch(options) {
+  for (let i = 1; ; i++) { try { return await start(options); } catch (e) { if (i === 4) throw e; } }
+}
+
+async function start({ extension = true, size = [1200, 800] } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'retouch-'));
   const proc = spawn(findChrome(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${size}`,
     '--disable-gpu', '--mute-audio', '--disable-background-networking', '--disable-component-update', '--no-first-run', '--no-default-browser-check', '--host-resolver-rules=MAP *.test 127.0.0.1',
     ...(extension ? [`--load-extension=${EXT}`, `--disable-extensions-except=${EXT}`] : []), 'about:blank']);
   const url = await new Promise((ok, no) => {
     let out = '';
-    proc.stderr.on('data', (d) => { out += d; const m = out.match(/ws:\/\/\S+/); if (m) ok(m[0]); });
-    setTimeout(() => { no(new Error('Chrome did not start: ' + out)); proc.kill(); }, 180000).unref();
+    proc.stderr.on('data', (d) => { out += d; const m = out.match(/ws:\/\/\S+/); if (m) { clearTimeout(late); ok(m[0]); } });
+    const late = setTimeout(() => { no(new Error('Chrome did not start: ' + out)); proc.kill(); }, 20000);
   });
   const ws = new WebSocket(url);
-  await new Promise((r) => { ws.onopen = r; });
+  await Promise.race([new Promise((r) => { ws.onopen = r; }), sleep(10000).then(() => { if (ws.readyState !== 1) { proc.kill(); throw new Error('Chrome did not accept a connection'); } })]);
   let n = 0;
   const waits = new Map(), listeners = [];
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) { const w = waits.get(m.id); waits.delete(m.id); if (m.error) w.no(new Error(m.error.message)); else w.ok(m.result); } else listeners.forEach((f) => f(m));
   };
-  const call = (method, params = {}, sessionId) => new Promise((ok, no) => { waits.set(++n, { ok, no }); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
+  const call = (method, params = {}, sessionId) => new Promise((ok, no) => {
+    const id = ++n, late = setTimeout(() => { waits.delete(id); no(new Error(`No answer to ${method}`)); }, 40000);
+    waits.set(id, { ok: (v) => { clearTimeout(late); ok(v); }, no: (e) => { clearTimeout(late); no(e); } });
+    ws.send(JSON.stringify({ id, method, params, sessionId }));
+  });
 
   async function attach(targetId) {
     const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
@@ -87,5 +96,11 @@ export async function launch({ extension = true, size = [1200, 800] } = {}) {
     ws.close();
     try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }); } catch { /* temp folder; the OS cleans it */ }
   }
-  return { call, open, attach, targets, worker, close };
+  const b = { call, open, attach, targets, worker, close };
+  // It can also start and then never answer, or never load the extension.
+  let late;
+  const ready = extension ? worker() : targets();
+  ready.catch(() => {});
+  try { await Promise.race([ready, new Promise((_, no) => { late = setTimeout(() => no(new Error('Chrome started but did not answer')), 25000); })]); } catch (e) { await close(); throw e; } finally { clearTimeout(late); }
+  return b;
 }

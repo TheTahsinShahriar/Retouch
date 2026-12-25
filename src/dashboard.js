@@ -117,6 +117,8 @@ function drawSite(k) {
     s.tweaks?.title && h('div', { className: 'setting' }, h('div', {}, h('b', {}, 'Tab name'), h('p', {}, s.tweaks.title)), remove('Delete tab name', () => run({ op: 'tweaks', key: k, patch: { title: '' } }))),
     s.tweaks?.icon && h('div', { className: 'setting' }, h('div', {}, h('b', {}, 'Tab icon'), h('p', {}, h('img', { src: s.tweaks.icon, alt: '', width: 24, height: 24 }))), remove('Delete tab icon', () => run({ op: 'tweaks', key: k, patch: { icon: '' } }))),
     s.tweaks?.newTab && h('div', { className: 'setting' }, h('div', {}, h('b', {}, 'Open links in a new tab'), h('p', {}, s.tweaks.newTab === 'all' ? 'All links' : 'Links to other sites')), remove('Delete', () => run({ op: 'tweaks', key: k, patch: { newTab: '' } }))),
+    s.tweaks?.set && h('div', { className: 'setting' }, h('div', {}, h('b', {}, 'Ready-made set'), h('p', {}, s.tweaks.set === 'off' ? 'None on this site' : RG.SETS[s.tweaks.set.split(' ')[0]])), remove('Delete', () => run({ op: 'tweaks', key: k, patch: { set: '' } }))),
+    s.tweaks?.drops && h('div', { className: 'setting' }, h('div', {}, h('b', {}, 'Dropdowns'), h('p', {}, s.tweaks.drops === 'on' ? 'Match the site' : 'Original')), remove('Delete', () => run({ op: 'tweaks', key: k, patch: { drops: '' } }))),
     Object.entries(RG.TWEAKS).filter(([t]) => s.tweaks?.[t]).map(([t, [name, about]]) => h('div', { className: 'setting' }, h('div', {}, h('b', {}, name), h('p', {}, about)), remove(`Delete ${name}`, () => run({ op: 'tweaks', key: k, patch: { [t]: false } })))),
     fontRows(k, s),
     h('p', { className: 'lead', style: 'margin-top:12px' }, 'To add more, open the site and choose Fonts, Design or Tweaks in the Retouch popup.'),
@@ -184,7 +186,17 @@ async function drawSettings() {
   const set = (patch) => run({ op: 'settings', patch });
   const toggle = (name, text, prop) => h('div', { className: 'setting' }, h('div', {}, h('b', {}, name), h('p', {}, text)),
     h('label', { className: 'switch' }, h('input', { type: 'checkbox', checked: cfg[prop], 'aria-label': name, onchange: (e) => set({ [prop]: e.target.checked }) }), h('i')));
-  const cmds = await chrome.commands.getAll();
+  const [cmds, { fonts: own }] = await Promise.all([chrome.commands.getAll(), RG.send({ op: 'myFonts' })]);
+  const addFont = h('input', { type: 'file', accept: '.ttf,.otf,.woff,.woff2', multiple: true, hidden: true, onchange: async () => {
+    try {
+      for (const f of addFont.files) {
+        if (f.size > 20e6) throw new Error(`${f.name} is over 20 MB. Pick a smaller one.`);
+        const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = no; r.readAsDataURL(f); });
+        await RG.send({ op: 'addFont', data, name: f.name });
+      }
+    } catch (e) { toast(e.message || 'That file couldn’t be read.'); }
+    drawSettings();
+  } });
   if (current() !== 'settings') return;
   fill($('main'), 
     h('h1', {}, 'Settings'),
@@ -195,6 +207,13 @@ async function drawSettings() {
       h('div', { className: 'dots', role: 'group', 'aria-label': 'Accent colour' }, Object.entries(RG.ACCENTS).map(([v, a]) => h('button', { title: a[0], 'aria-label': a[0], 'aria-pressed': String(v === cfg.accent), style: `--dot:light-dark(${a[1]},${a[3]})`, onclick: () => set({ accent: v }) })))),
     h('div', { className: 'setting' }, h('div', {}, h('b', {}, 'Toolbar on the page'), h('p', {}, 'Where it opens. You can still move it while you work.')),
       h('div', { className: 'seg', role: 'group', 'aria-label': 'Toolbar on the page' }, [['bottom', 'Bottom'], ['top', 'Top']].map(([v, name]) => h('button', { 'aria-pressed': String(v === cfg.dock), onclick: () => set({ dock: v }) }, name)))),
+    h('h2', {}, 'Every website'),
+    h('p', { className: 'lead' }, 'One style for the whole web. A site’s own choice, under Design in the popup, wins over this.'),
+    h('div', { className: 'setting' }, h('div', {}, h('b', {}, 'Ready-made set'), h('p', {}, 'Restyles buttons, fields, dropdowns, checkboxes, sliders, tables, tabs, lists and more.')),
+      h('select', { 'aria-label': 'Ready-made set', onchange: (e) => set({ set: e.target.value && e.target.value + (/ own$/.test(cfg.set) ? ' own' : '') }) }, [['', 'None'], ...Object.entries(RG.SETS)].map(([v, n]) => h('option', { value: v, selected: v === cfg.set.split(' ')[0] }, n)))),
+    cfg.set ? h('div', { className: 'setting' }, h('div', {}, h('b', {}, 'Keep each site’s colour'), h('p', {}, 'Takes the shapes from the set and the main colour from the site.')),
+      h('label', { className: 'switch' }, h('input', { type: 'checkbox', checked: / own$/.test(cfg.set), 'aria-label': 'Keep each site’s colour', onchange: (e) => set({ set: cfg.set.split(' ')[0] + (e.target.checked ? ' own' : '') }) }), h('i'))) : null,
+    toggle('Dropdowns that match the site', 'Plain browser dropdowns on every site take the site’s own colours, font and corners. Change it for one site in Tweaks.', 'drops'),
     h('h2', {}, 'General'),
     toggle('Don’t load hidden things at all', 'Hide also stops pictures, videos and frames from downloading. Off, they load and stay hidden. You can switch this in the Hide bar too.', 'block'),
     toggle('Save small previews', 'Keeps a tiny picture of what you hid, only on this computer.', 'thumbs'),
@@ -203,6 +222,11 @@ async function drawSettings() {
 
     cfg.looks.length ? [h('h2', {}, 'Saved looks'), h('p', { className: 'lead' }, 'Use these from the Style tool on any site.'),
       cfg.looks.map((l) => h('div', { className: 'setting' }, h('span', {}, l.name), h('button', { className: 'ib', icon: 'trash', title: 'Delete', 'aria-label': `Delete ${l.name}`, onclick: () => set({ looks: cfg.looks.filter((x) => x !== l) }) })))] : null,
+
+    h('h2', {}, 'Your fonts'),
+    h('p', { className: 'lead' }, 'Font files from this computer. Use them from Fonts in the popup. Backups don’t include them.'),
+    own.map((f) => h('div', { className: 'setting' }, h('div', {}, h('b', {}, f.n), h('p', {}, `${f.files.length} file${f.files.length === 1 ? '' : 's'}`)), h('button', { className: 'ib', icon: 'trash', title: 'Delete', 'aria-label': `Delete ${f.n}`, onclick: async () => { try { await RG.send({ op: 'removeFont', family: f.n }); } catch (e) { toast(e.message); } drawSettings(); } }))),
+    h('div', { className: 'bar' }, h('button', { className: 'btn', onclick: () => addFont.click() }, 'Add font files'), addFont),
 
     h('h2', {}, 'Shortcuts to start'),
     h('p', { className: 'lead' }, 'Chrome manages these. An empty one is usually taken by another extension.'),

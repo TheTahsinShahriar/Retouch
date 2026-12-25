@@ -77,6 +77,11 @@
     .prop input[type=range] { accent-color: var(--c); }
     .prop .ib { visibility: hidden; padding: 5px; } .prop.set .ib { visibility: visible; }
 
+    .kinds { display: flex; flex-wrap: wrap; gap: 6px; } .kinds button { display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 3px 9px 3px 5px; border: 1px solid var(--line); background: var(--bg); } .kinds button:hover { background: var(--soft); } .kinds button[aria-pressed=true] { border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
+    .kinds b { font-weight: 600; font-size: 12px; padding: 3px 6px; } .kinds .sample { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .kinds small { color: var(--mute); font-size: 12px; }
+    .rows { gap: 8px; } .pals small { font-weight: 400; } .flash { animation: fade 1.1s ease-in forwards; } @keyframes fade { 60% { opacity: 1; } to { opacity: 0; } }
+    .sets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .sets button { display: grid; gap: 8px; justify-items: start; padding: 12px; border: 1px solid var(--line); background: var(--bg); font-size: 12px; font-weight: 600; } .sets button:hover { background: var(--soft); } .sets button[aria-pressed=true] { border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
+    .demo { display: flex; gap: 5px; height: 26px; } .demo b { font-size: 11px; font-weight: 500; line-height: 26px; padding: 0 10px; }
     .panel.wide { width: 392px; }
     .root.sitewide { --c: var(--accent) !important; --t: var(--accent-t) !important; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -132,9 +137,11 @@
       for (const [t, fn, o] of LISTEN) window.addEventListener(t, fn, o);
       Object.assign(E, { onKey, onKeyUp, typing });
     }
-    if (panel) closePanel();
+    if (panel) { siteTool = null; closePanel(); }
     if (!running) return;
-    siteTool = { fonts: openFonts, icons: openIcons, info: openInfo, tweaks: openTweaks }[msg.mode] || null;
+    ask = null;
+    root.classList.remove('sitewide');
+    siteTool = { fonts: openFonts, icons: openIcons, info: openInfo, tweaks: openTweaks, parts: openParts, sets: openSets }[msg.mode] || null;
     setMode(msg.mode in TYPES ? msg.mode : siteTool ? 'edit' : 'hide');
     window.focus();
     el$('.shield').focus({ preventScroll: true });
@@ -164,6 +171,7 @@
     host.remove();
     if (uiFont) document.fonts.delete(uiFont);
     host = cur = E.ui = null;
+    ask = null;
     trail = [];
   }
 
@@ -332,7 +340,7 @@
         mode === 'hide' && h('label', { className: 'opt' + (cant ? ' cant' : ''), title: cant || `These won’t be downloaded any more:\n${files.join('\n')}` },
           h('input', { type: 'checkbox', className: 'sw', checked: !!cfg.block, disabled: !!cant, 'data-k': 'block', onchange: (e) => { cfg.block = e.target.checked; RG.send({ op: 'settings', patch: { block: cfg.block } }).catch((x) => toast(x.message)); } }), 'Don’t load it at all'),
         h('span', { className: 'grow' }),
-        h('button', { className: 'btn go', 'data-k': 'go', disabled: !cur, onclick: act }, mode === 'hide' ? 'Hide this' : mode === 'edit' ? 'Edit this' : 'Style this')),
+        h('button', { className: 'btn go', 'data-k': 'go', disabled: !cur, onclick: act }, ask ? 'Use this' : mode === 'hide' ? 'Hide this' : mode === 'edit' ? 'Edit this' : 'Style this')),
       h('div', { className: 'keys' },
         h('span', {}, k('widen'), ' ', k('narrow'), ' bigger or smaller'),
         h('span', {}, k('similar'), ' similar'),
@@ -380,7 +388,8 @@
     };
   }
 
-  const act = () => (!cur || panel || busy ? null : mode === 'hide' ? hide() : openPanel().catch((e) => { busy = false; toast(`That didn’t work: ${e.message}`); }));
+  let ask = null; // takes the next click, instead of the current tool
+  const act = () => (!cur || panel || busy ? null : ask ? ask(cur) : mode === 'hide' ? hide() : openPanel().catch((e) => { busy = false; toast(`That didn’t work: ${e.message}`); }));
 
   async function thumb(el) {
     if (!cfg.thumbs) return;
@@ -525,7 +534,7 @@
   function closePanel() {
     E.skip.clear();
     E.draft = null;
-    E.fontDraft = null;
+    E.fontDraft = E.setDraft = null;
     E.themeDraft = undefined;
     E.render();
     if (!panel) return;
@@ -679,18 +688,21 @@
 
     function choose(info) {
       const saved = swapFor(info.name);
-      let to = saved?.to || '', all = !!saved && saved !== here(info.name);
+      let to = saved?.to || '', src = saved?.src, all = !!saved && saved !== here(info.name);
       const scope = h('select', { 'aria-label': 'Where to use it', onchange: (e) => { all = e.target.value === 'all'; if (to) save.disabled = false; } }, h('option', { value: 'site', selected: !all }, 'On this site'), h('option', { value: 'all', selected: all }, 'On every site'));
-      const search = h('input', { type: 'search', placeholder: 'Search Google Fonts', 'aria-label': 'Search Google Fonts', oninput: list });
+      const search = h('input', { type: 'search', placeholder: 'Search fonts', 'aria-label': 'Search fonts', oninput: list });
+      const source = h('select', { 'aria-label': 'Where fonts come from', onchange: list }, [['', 'All fonts'], ['google', 'Google Fonts'], ['fontshare', 'Fontshare'], ['mine', 'Your fonts']].map(([v, n]) => h('option', { value: v }, n)));
+      const file = h('input', { type: 'file', accept: '.ttf,.otf,.woff,.woff2', multiple: true, hidden: true, onchange: () => addFiles([...file.files]) });
       const items = h('div', { className: 'items', style: 'max-height:240px' });
       const report = h('div', { className: 'report', role: 'status' });
       const save = h('button', {
         className: 'btn go', disabled: true, onclick: async () => {
-          try { await store(info.name, { from: info.name, to, on: true }, all); if (all && here(info.name)) await store(info.name, null, false); if (panel === mine) overview(); toast('Font changed'); } catch (e) { toast(e.message); }
+          try { await store(info.name, { from: info.name, to, src, on: true }, all); if (all && here(info.name)) await store(info.name, null, false); if (panel === mine) overview(); toast('Font changed'); } catch (e) { toast(e.message); }
         },
       }, 'Save');
       body.replaceChildren(h('div', {}, h('b', {}, info.name === '*' ? 'Replace all text' : `Replace ${info.name}`), h('p', { className: 'hint' }, `This page uses ${info.scripts.join(', ') || 'symbols only'}.`)),
-        h('label', { className: 'field' }, search), items, report);
+        h('div', { className: 'field' }, h('div', { className: 'row' }, search, source)), items,
+        h('div', { className: 'row' }, h('button', { className: 'btn', onclick: () => file.click() }, 'Add a font file'), h('span', { className: 'quiet' }, 'TTF, OTF, WOFF or WOFF2'), file), report);
       foot.replaceChildren(saved ? h('button', { className: 'btn', onclick: async () => { try {
         // Switched off here, so a swap for every site stays away from this one.
         await store(info.name, everywhere(info.name) ? { ...everywhere(info.name), on: false } : null, false);
@@ -705,19 +717,39 @@
       search.focus();
 
       function list() {
-        if (!index) { items.replaceChildren(h('p', { className: 'hint', style: 'padding:6px' }, problem || 'Loading Google Fonts…')); return; }
+        if (!index) { items.replaceChildren(h('p', { className: 'hint', style: 'padding:6px' }, problem || 'Loading fonts…')); return; }
         const q = search.value.trim().toLowerCase();
-        const found = index.filter((f) => f.n.toLowerCase().includes(q)).map((f) => ({ f, c: RGFonts.check(info, f) }));
+        const found = index.filter((f) => f.n.toLowerCase().includes(q) && (!source.value || (f.src || 'google') === source.value)).map((f) => ({ f, c: RGFonts.check(info, f) }));
         // Fonts that can show every letter come first; the list is already in order of popularity.
         found.sort((a, b) => b.f.n.toLowerCase().startsWith(q) - a.f.n.toLowerCase().startsWith(q) || a.c.missing.length - b.c.missing.length);
-        items.replaceChildren(...(found.length ? found.slice(0, 60).map(({ f, c }) => h('button', { className: 'item', 'aria-pressed': String(f.n === to), onclick: () => tryOn(f) },
-          h('b', {}, f.n), h('small', {}, f.c), h('small', { className: `wide ${c.ok ? 'good' : 'warn'}` }, c.ok ? 'Works with this page' : `No ${c.missing.join(', ')}`)))
-          : [h('p', { className: 'hint', style: 'padding:6px' }, 'No Google Font has that name.')]));
+        items.replaceChildren(...(found.length ? found.slice(0, 60).map(({ f, c }) => h('button', { className: 'item', 'aria-pressed': String(f.n === to && f.src === src), onclick: () => tryOn(f) },
+          h('b', {}, f.n), h('small', {}, f.src === 'fontshare' ? `${f.c}, Fontshare` : f.c), h('small', { className: `wide ${!c.sure ? '' : c.ok ? 'good' : 'warn'}` }, !c.sure ? 'Try it to check its letters' : c.ok ? 'Works with this page' : `No ${c.missing.join(', ')}`)))
+          : [h('p', { className: 'hint', style: 'padding:6px' }, source.value === 'mine' && !q ? 'You haven’t added any yet.' : 'No font has that name.')]));
+      }
+
+      async function addFiles(files) {
+        file.value = '';
+        try {
+          let family = '';
+          for (const f of files) {
+            if (f.size > 20e6) throw new Error(`${f.name} is over 20 MB. Pick a smaller one.`);
+            const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = no; r.readAsDataURL(f); });
+            family = (await RG.send({ op: 'addFont', data, name: f.name })).family;
+          }
+          E.forgetFaces();
+          index = await RG.send({ op: 'fontList' });
+          if (panel !== mine || !family) return;
+          search.value = '';
+          source.value = 'mine';
+          list();
+          await tryOn(index.find((f) => f.src === 'mine' && f.n === family));
+        } catch (e) { toast(e.message || 'That file couldn’t be read.'); }
       }
 
       async function tryOn(f) {
         const top = items.scrollTop;
         to = f.n;
+        src = f.src;
         list();
         items.scrollTop = top;
         save.disabled = true;
@@ -730,11 +762,11 @@
           E.render();
           const old = info.name === '*' ? 0 : RGFonts.width(`100px "${info.name}"`, text);
           E.noFonts = false;
-          E.fontDraft = { from: info.name, to: f.n, on: true };
+          E.fontDraft = { from: info.name, to: f.n, src: f.src, on: true };
           E.render();
           await E.fontsReady;
-          const lost = RGFonts.missingLetters(info, await E.faces(f.n), E.inRange);
-          if (to !== f.n || panel !== mine) return;
+          const lost = RGFonts.missingLetters(info, await E.faces(E.fontDraft), E.inRange, info.name === '*' ? `Retouch ${f.n}` : info.name);
+          if (to !== f.n || src !== f.src || panel !== mine) return;
           const c = RGFonts.check(info, f);
           const grow = old ? Math.round((RGFonts.width(`100px "${info.name}"`, text) / old - 1) * 100) : 0;
           report.replaceChildren(
@@ -844,8 +876,8 @@
     E.original = true;
     E.render();
     await E.settled();
-    let look, fonts;
-    try { look = RGInfo.scan(); fonts = RGFonts.scan().slice(1); } finally { E.original = false; E.render(); }
+    let look, fonts, parts;
+    try { look = RGInfo.scan(); parts = RGParts.scan(); fonts = RGFonts.scan().slice(1); } finally { E.original = false; E.render(); }
     body.append(h('p', { className: 'hint' }, 'Reading the page…'));
     const [tech, icons] = await Promise.all([RG.send({ op: 'tech' }).catch(() => ({ names: [] })), RGIcons.collect().catch(() => ({ icons: [], packs: [] }))]);
     if (panel !== mine) return;
@@ -906,6 +938,8 @@
         part('Built with', h('p', {}, tech.names.join(', ') || 'Nothing recognised')),
         part('Palettes', h('div', { className: 'pals' }, Object.entries(PALETTES).map(([name, p]) => h('button', { onclick: () => palette(p) },
           h('i', { style: `background:linear-gradient(90deg,${fromHsl(p[0], p[1], 0.92)} 50%,${p[2] === null ? '#777' : fromHsl(p[2], 0.6, 0.45)} 50%)` }), name)))),
+        part('Components', h('div', {}, h('button', { className: 'btn', onclick: () => leave({ mode: 'sets' }) }, 'Ready-made sets')), h('div', { className: 'pals' }, parts.map((k) => h('button', { onclick: () => leave({ mode: 'parts', kind: k.id }) }, `${k.name} `, h('small', { className: 'quiet' }, String(k.groups[0].all ? k.groups[0].els.length : k.groups.reduce((n, g) => n + g.els.length, 0))))),
+          h('button', { title: 'Click one on the page and Retouch finds the rest', onclick: () => leave({ mode: 'parts', kind: 'bubble' }) }, 'Chat bubbles'))),
         ...groups.filter(([, , list]) => list.length).map(([role, name, list]) => part(name, h('div', { className: 'chips' }, list.map((c) => chip(role, name, c))))),
         slide('Corners', draft.radius, { min: 0, max: 3, step: 0.25 }, (v) => (v === 1 ? 'Original' : v ? `${v}×` : 'Square'), (v) => { draft.radius = v; },
           corners.length ? `This page uses ${corners.join(', ')}.` : 'This page has no rounded corners to change.'),
@@ -944,6 +978,42 @@
     return c.toDataURL('image/png');
   }
 
+  // Everything in one style, on this site or on all of them.
+  async function openSets() {
+    const { body, foot, mine } = sitePanel('Ready-made sets', 'One style for buttons, fields, lists and more');
+    const here = E.site.tweaks?.set || '', all = cfg.set || '';
+    const scope = h('select', { 'aria-label': 'Where', onchange: () => draw() }, [['here', 'On this site'], ['all', 'On every site']].map(([v, n]) => h('option', { value: v }, n)));
+    if (!here && all) scope.value = 'all';
+    const first = (here || all).replace('off', '');
+    let id = first.split(' ')[0], own = / own$/.test(first);
+    const value = () => (id ? id + (own ? ' own' : '') : '');
+    const preview = () => { E.setDraft = value(); E.render(); draw(); };
+    const save = h('button', { className: 'btn go', onclick: async () => {
+      try {
+        let mine = '';
+        if (scope.value === 'all') { cfg = await RG.send({ op: 'settings', patch: { set: value() } }); } else mine = value() || (cfg.set ? 'off' : '');
+        if (mine !== (E.site.tweaks?.set || '')) E.site = await RG.send({ op: 'tweaks', key: E.key, patch: { set: mine } });
+        closePanel();
+      } catch (e) { toast(e.message); }
+    } }, 'Save');
+    panel.commit = () => save.click();
+    function draw() {
+      if (panel !== mine) return;
+      const sample = (s) => {
+        const [bg, ink] = s.main[0], [bg2, ink2] = s.quiet[0], r = s.button['border-radius'];
+        return h('span', { className: 'demo', 'aria-hidden': 'true' }, h('b', { style: `background:${bg};color:${ink};border-radius:${r}` }, 'Save'), h('b', { style: `background:${bg2};color:${ink2};border-radius:${r}` }, 'Cancel'));
+      };
+      body.replaceChildren(
+        h('div', { className: 'sets' }, Object.entries(RGSets.SETS).map(([k, s]) => h('button', { 'aria-pressed': String(k === id), onclick: () => { id = k; preview(); } }, sample(s), h('span', {}, s.name))),
+          h('button', { 'aria-pressed': String(!id), onclick: () => { id = ''; preview(); } }, h('span', { className: 'demo', 'aria-hidden': 'true' }), h('span', {}, 'Original'))),
+        h('label', { className: 'check' }, h('input', { type: 'checkbox', className: 'sw', checked: own, disabled: !id, onchange: (e) => { own = e.target.checked; preview(); } }),
+          h('span', {}, h('b', {}, 'Keep the site’s colour'), h('small', {}, 'Takes the shapes from the set and the main colour from the site.'))),
+        h('p', { className: 'quiet' }, scope.value === 'all' ? 'Sites where you chose something else keep it.' : 'You can still adjust each part under Components.'));
+    }
+    draw();
+    foot.replaceChildren(scope, h('span', { className: 'grow' }), h('button', { className: 'btn', onclick: closePanel }, 'Cancel'), save);
+  }
+
   function openTweaks() {
     const { body, foot, mine } = sitePanel('Tab and behaviour', E.key);
     // Every control saves by itself; Undo in the popup takes the last one back.
@@ -968,6 +1038,9 @@
             h('input', { className: 'grow', placeholder: 'Emoji or image address', 'aria-label': 'Tab icon', onchange: (e) => useIcon(e.target.value) }),
             h('button', { className: 'btn', onclick: () => file.click() }, 'Choose file')),
           t.icon ? h('div', {}, h('button', { className: 'linky', style: 'margin:0', onclick: () => set({ icon: '' }) }, 'Use the original icon')) : ''),
+        RGDrops.works ? h('label', { className: 'field' }, h('span', {}, 'Dropdowns'), h('select', { onchange: (e) => set({ drops: e.target.value }) },
+          [['', `As in Settings (${cfg.drops ? 'match the site' : 'original'})`], ['on', 'Match the site'], ['off', 'Original']].map(([v, name]) => h('option', { value: v, selected: v === (t.drops || '') }, name))),
+        h('small', { className: 'quiet' }, 'Gives plain dropdowns and their lists this site’s colours, font and corners.')) : '',
         h('label', { className: 'field' }, h('span', {}, 'Open links in a new tab'), h('select', { onchange: (e) => set({ newTab: e.target.value }) },
           [['', 'As the site decides'], ['away', 'Links to other sites'], ['all', 'All links']].map(([v, name]) => h('option', { value: v, selected: v === (t.newTab || '') }, name)))),
         ...Object.entries(RG.TWEAKS).map(([k, [name, about]]) => h('label', { className: 'check' }, h('input', { type: 'checkbox', className: 'sw', checked: !!t[k], onchange: (e) => set({ [k]: e.target.checked }) }),
@@ -1006,46 +1079,157 @@
     return out;
   }
 
-  function styleFields(el, draft) {
+  // One control per property. Both the Style tool and components pick from these.
+  function styleRows(el, draft) {
     const cs = getComputedStyle(el);
     draft.css ||= {};
     draft.raw ||= '';
     const px = (v) => Math.round(parseFloat(v)) || 0;
-    const row = (name, props, control, read, write) => {
+    const row = (name, props, control, read, write, also) => {
       props = [props].flat();
       const isSet = () => props[0] in draft.css;
       control.value = read(isSet() ? draft.css[props[0]] : cs.getPropertyValue(props[0]));
       const wrap = h('div', { className: 'prop' + (isSet() ? ' set' : '') }, h('span', {}, name), control,
         h('button', {
           className: 'ib', icon: 'undo', title: `Reset ${name.toLowerCase()}`, 'aria-label': `Reset ${name.toLowerCase()}`,
-          onclick: () => { for (const p of props) delete draft.css[p]; wrap.classList.remove('set'); panel.preview(); control.value = read(getComputedStyle(el).getPropertyValue(props[0])); },
+          onclick: () => { for (const p of [...props, ...Object.keys(also || {})]) delete draft.css[p]; wrap.classList.remove('set'); panel.preview(); control.value = read(getComputedStyle(el).getPropertyValue(props[0])); },
         }));
       control.setAttribute('aria-label', name);
       control.addEventListener('input', () => {
         if (control.value === '') return;
         for (const p of props) draft.css[p] = write(control.value);
+        Object.assign(draft.css, also);
         wrap.classList.add('set');
       });
       return wrap;
     };
     const num = (o = {}) => h('input', { type: 'number', min: 0, ...o });
     const pick = (list) => h('select', {}, list.map(([v, t]) => h('option', { value: v }, t)));
-    const same = (v) => v;
-    return [
-      row('Text colour', 'color', h('input', { type: 'color' }), (v) => (v.startsWith('#') ? v : hex(v)), same),
-      row('Background', 'background-color', h('input', { type: 'color' }), (v) => (v.startsWith('#') ? v : hex(v)), same),
-      row('Zoom', 'zoom', h('input', { type: 'range', min: 0.5, max: 3, step: 0.05 }), same, same),
-      row('Text size', 'font-size', num({ min: 1 }), px, (v) => v + 'px'),
-      row('Weight', 'font-weight', pick([['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['900', 'Black']]), same, same),
-      row('Alignment', 'text-align', pick([['start', 'Start'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justify']]), same, same),
-      row('Opacity', 'opacity', h('input', { type: 'range', min: 0, max: 1, step: 0.05 }), same, same),
-      row('Corners', 'border-radius', num(), px, (v) => v + 'px'),
-      row('Padding', 'padding', num(), px, (v) => v + 'px'),
-      row('Width', ['width', 'max-width'], num({ min: 1 }), px, (v) => v + 'px'),
-      h('label', { className: 'field' }, h('span', {}, 'More CSS'),
-        h('textarea', { className: 'code', rows: 3, spellcheck: false, placeholder: 'border: 2px solid red;\nfilter: grayscale(1);', value: draft.raw, oninput: (e) => { draft.raw = e.target.value; } })),
-      ...lookFields(el, draft),
-    ];
+    const same = (v) => v, colour = (v) => (v.startsWith('#') ? v : hex(v)), unit = (v) => v + 'px';
+    const tint = () => h('input', { type: 'color' });
+    return {
+      text: () => row('Text colour', 'color', tint(), colour, same),
+      fill: () => row('Background', 'background-color', tint(), colour, same, { 'background-image': 'none' }),
+      accent: () => row('Colour', ['--rt-c', 'accent-color'], tint(), (v) => (v ? colour(v) : '#1a73e8'), same),
+      zoom: () => row('Zoom', 'zoom', h('input', { type: 'range', min: 0.5, max: 3, step: 0.05 }), same, same),
+      size: () => row('Text size', 'font-size', num({ min: 1 }), px, unit),
+      weight: () => row('Weight', 'font-weight', pick([['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['900', 'Black']]), same, same),
+      align: () => row('Alignment', 'text-align', pick([['start', 'Start'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justify']]), same, same),
+      opacity: () => row('Opacity', 'opacity', h('input', { type: 'range', min: 0, max: 1, step: 0.05 }), same, same),
+      corners: () => row('Corners', 'border-radius', num(), px, unit),
+      border: () => row('Border', 'border-width', num({ max: 30 }), px, unit, { 'border-style': 'solid' }),
+      line: () => row('Border colour', 'border-color', tint(), (v) => colour(v.match(/^\w+\([^)]*\)|^\S+/)?.[0] || '#000000'), same),
+      shadow: () => row('Shadow', 'box-shadow', pick([['', 'As it is'], ['none', 'None'], [RGParts.SOFT, 'Soft'], [RGParts.STRONG, 'Strong']]), (v) => (v === 'none' || v === RGParts.SOFT || v === RGParts.STRONG ? v : ''), same),
+      padding: () => row('Padding', 'padding', num(), px, unit),
+      width: () => row('Width', ['width', 'max-width'], num({ min: 1 }), px, unit),
+    };
+  }
+  const cssField = (draft) => h('label', { className: 'field' }, h('span', {}, 'More CSS'),
+    h('textarea', { className: 'code', rows: 3, spellcheck: false, placeholder: 'border: 2px solid red;\nfilter: grayscale(1);', value: draft.raw, oninput: (e) => { draft.raw = e.target.value; } }));
+
+  function styleFields(el, draft) {
+    const rows = styleRows(el, draft);
+    return [...['text', 'fill', 'zoom', 'size', 'weight', 'align', 'opacity', 'corners', 'border', 'line', 'shadow', 'padding', 'width'].map((k) => rows[k]()), cssField(draft), ...lookFields(el, draft)];
+  }
+
+  // ---- Components: every button, field, slider, card or chat bubble at once ----
+  function flash(els) {
+    root.querySelectorAll('.twin').forEach((t) => t.remove());
+    for (const el of els.slice(0, 200)) {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.bottom > 0 && r.top < innerHeight) box.before(h('div', { className: 'twin flash', style: `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px` }));
+    }
+    setTimeout(() => root?.querySelectorAll('.flash').forEach((t) => t.remove()), 1100);
+  }
+
+  function pickBubble() {
+    siteTool = null;
+    setMode('style');
+    match = 'one';
+    ask = (el) => {
+      const groups = RGParts.bubbles(el);
+      if (!groups.length) return toast('That can’t be matched. Try another message.');
+      toastEl?.remove();
+      cur = null;
+      place();
+      siteTool = openParts;
+      openParts({ kind: 'bubble', groups });
+    };
+    drawDock();
+    toast('Click a chat bubble. Retouch finds the others.');
+  }
+
+  const ROWS = {
+    dropdown: ['fill', 'text', 'size', 'corners', 'border', 'line', 'padding'], slider: ['accent', 'width'], check: ['accent', 'zoom'], radio: ['accent', 'zoom'], toggle: ['fill', 'corners', 'zoom'],
+    card: ['fill', 'text', 'corners', 'border', 'line', 'shadow', 'padding'], popup: ['fill', 'text', 'corners', 'border', 'line', 'shadow'],
+    table: ['fill', 'text', 'size', 'corners'], tabs: ['fill', 'text', 'size', 'corners', 'padding'], list: ['text', 'size', 'padding'], line: ['line', 'border', 'width'], progress: ['corners', 'width'], quote: ['fill', 'text', 'size', 'corners', 'padding'],
+    bubble: ['fill', 'text', 'size', 'corners', 'border', 'line', 'shadow', 'padding'],
+  };
+  async function openParts({ kind, groups }) {
+    if (kind === 'bubble' && !groups) return pickBubble();
+    const name = RGParts.KINDS[kind][0];
+    const { body, foot, mine } = sitePanel(name, 'Changes apply on the whole site');
+    if (!groups) {
+      // Describe the site itself, without our changes.
+      E.original = true;
+      E.render();
+      await E.settled();
+      try { groups = RGParts.scan(kind)[0]?.groups; } finally { E.original = false; E.render(); }
+      if (panel !== mine) return;
+    }
+    if (!groups?.length) return body.replaceChildren(h('p', { className: 'hint' }, 'None on this page right now.'));
+    let g, draft, saved, start;
+    const empty = (d) => !(Object.keys(d.css || {}).length || Object.keys(d.pseudo || {}).length || d.raw?.trim());
+    const state = () => JSON.stringify([draft.css, draft.pseudo || {}, draft.raw || '']);
+    const preview = () => { if (panel === mine) { E.draft = draft; E.render(); } };
+    // Moving to another group or back keeps what was changed; Undo takes it back.
+    const store = async () => {
+      if (state() === start) return;
+      if (empty(draft)) E.site = await RG.send({ op: 'remove', key: E.key, ids: [draft.id] });
+      else E.site = await RG.send({ op: 'add', key: E.key, rule: draft });
+      E.draft = null;
+      E.render();
+    };
+    const done = async (next) => { try { await store(); await next(); } catch (e) { toast(e.message); } };
+    panel.commit = () => done(closePanel);
+    body.addEventListener('input', preview);
+    body.addEventListener('change', preview);
+
+    async function use(next) {
+      g = next;
+      saved = E.site.rules.find((r) => r.type === 'style' && r.sel === g.sel && !r.path);
+      E.draft = null;
+      if (saved) E.skip.add(saved.id);
+      E.render();
+      await E.settled(); // measure them without this change
+      if (panel !== mine) return;
+      draft = saved ? { ...structuredClone(saved), on: true } : { id: RG.id(), type: 'style', sel: g.sel, on: true, label: g.all || !g.sample ? g.name : `${g.name}: ${g.sample}`, tag: g.els[0].localName, at: Date.now(), path: '', css: {}, raw: '' };
+      start = state();
+      draw();
+      E.skip.clear();
+      preview();
+      flash(g.els);
+    }
+    function draw() {
+      const el = g.els.find((x) => x.isConnected) || g.els[0], rows = styleRows(el, draft);
+      const looks = Object.entries(RGParts.looks(g));
+      body.replaceChildren(
+        groups.length > 1 ? h('div', { className: 'field' }, h('span', {}, 'Which ones'), h('div', { className: 'kinds' }, groups.map((x) => h('button', { 'aria-pressed': String(x === g), title: `${x.els.length} on this page`, onclick: () => done(() => use(x)) },
+          x.all ? h('b', {}, 'All') : h('b', { className: 'sample', style: `background:${x.look.bg || 'transparent'};color:${x.look.text};border:1px solid ${x.look.line || 'transparent'};border-radius:${Math.min(x.look.radius, 14)}px` }, kind === 'bubble' ? x.name : x.sample || 'Aa'), h('small', {}, String(x.els.length)))))) : '',
+        h('div', { className: 'field' }, h('span', {}, 'Ready-made looks'), h('div', { className: 'pals' }, looks.map(([label, look]) => h('button', { onclick: () => {
+          // Looks replace each other, but the colour picked for a slider or checkbox stays.
+          const keep = Object.fromEntries(['--rt-c', 'accent-color'].filter((k) => draft.css[k]).map((k) => [k, draft.css[k]]));
+          draft.css = { ...keep, ...look.css };
+          draft.pseudo = structuredClone(look.pseudo || {});
+          draw();
+          preview();
+        } }, label)), h('button', { onclick: () => { draft.css = {}; draft.pseudo = {}; draft.raw = ''; E.draft = null; E.render(); draw(); preview(); } }, 'Original'))),
+        h('div', { className: 'field rows' }, (ROWS[kind] || ['fill', 'text', 'size', 'weight', 'corners', 'border', 'line', 'shadow', 'padding']).map((k) => rows[k]())),
+        cssField(draft));
+    }
+    foot.replaceChildren(h('button', { className: 'btn', onclick: () => done(() => E.pick({ mode: 'info' })) }, 'All components'), h('span', { className: 'grow' }),
+      h('button', { className: 'btn', onclick: closePanel }, 'Cancel'), h('button', { className: 'btn go', onclick: () => done(closePanel) }, 'Save'));
+    await use(groups[0]);
   }
 
   // ---- Keyboard and window events ----

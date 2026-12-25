@@ -129,6 +129,9 @@ const OPS = {
   }),
   collected: async ({ key }) => ({ ...(await read('c:' + key, { on: false, count: 0, pages: [] })), icons: await read('ci:' + key, []) }),
   forgetIcons: ({ key }) => locked(() => chrome.storage.local.remove(['c:' + key, 'ci:' + key])),
+  addFont: ({ data, name }) => locked(() => Fonts.add(data, name)),
+  removeFont: ({ family }) => locked(() => Fonts.remove(family)),
+  myFonts: async () => ({ fonts: await Fonts.mine() }),
   pick: ({ tabId, ...opts }) => startPicker(tabId, opts),
 };
 
@@ -183,7 +186,7 @@ const PAGE_OPS = {
   // How a site's dark design was found, so the next page starts right without a flash.
   darkFound: ({ key, found }) => chrome.storage.local.set({ ['d:' + key]: found }),
   fontList: () => Fonts.list(),
-  fontFaces: ({ family }) => Fonts.faces(family),
+  fontFaces: ({ family, src }) => Fonts.faces(family, src),
   fontFile: ({ url }) => Fonts.file(url),
   uiFont: async () => btoa([...new Uint8Array(await (await fetch(chrome.runtime.getURL('fonts/GoogleSansFlex.woff2'))).arrayBuffer())].map((b) => String.fromCharCode(b)).join('')),
   async count({ n }, sender) {
@@ -218,7 +221,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // ---- Picker --------------------------------------------------------------
 async function startPicker(tabId, opts) {
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['src/shared.js', 'src/recolor.js', 'src/tweaks.js', 'src/engine.js', 'src/ui.js', 'src/selectors.js', 'src/fonts-scan.js', 'src/icons.js', 'src/info.js', 'src/picker.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['src/shared.js', 'src/recolor.js', 'src/dropdowns.js', 'src/sets.js', 'src/tweaks.js', 'src/engine.js', 'src/ui.js', 'src/selectors.js', 'src/parts.js', 'src/fonts-scan.js', 'src/icons.js', 'src/info.js', 'src/picker.js'] });
   return chrome.tabs.sendMessage(tabId, { ...opts, op: 'pick' }, { frameId: 0 });
 }
 

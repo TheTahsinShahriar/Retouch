@@ -52,11 +52,15 @@ await suite('engine', {
     await p.eval(() => history.pushState(0, '', '/list?p=2')); await t.sleep(150); await t.expect(p, '.card', 0, 'on list');
     await p.eval(() => history.pushState(0, '', '/home')); await t.sleep(150); await t.expect(p, '.card', 3, 'left list');
   },
+  'own CSS may use variables': async (p, t) => {
+    await t.op({ op: 'add', key, rule: { type: 'style', sel: '#masthead', css: {}, raw: '--x: rgb(9, 8, 7); border: 3px solid var(--x); background: var(--x); padding: 4px' } });
+    await p.until(() => getComputedStyle(masthead).borderTopColor === 'rgb(9, 8, 7)'); eq(await p.eval(() => [getComputedStyle(masthead).backgroundColor, getComputedStyle(masthead).paddingLeft]), ['rgb(9, 8, 7)', '4px']);
+  },
   'network blocking stops the request, only when asked': async (p, t) => {
     await t.op({ op: 'add', key, rule: { type: 'hide', sel: '#frame', block: [t.site.replace('http://', '||') + '/ad.html'] } });
-    await t.sleep(300); t.hits.length = 0; await p.goto(t.site + '/x');
+    await t.sleep(1000); t.hits.length = 0; await p.goto(t.site + '/x');
     eq(t.hits.includes('/ad.html'), false, 'blocked'); eq(t.hits.includes('/hero.png'), true, 'others load');
-    await t.op({ op: 'enable', key, on: false }); await t.sleep(300); t.hits.length = 0; await p.goto(t.site + '/y');
+    await t.op({ op: 'enable', key, on: false }); await t.sleep(1000); t.hits.length = 0; await p.goto(t.site + '/y');
     eq(t.hits.includes('/ad.html'), true, 'loads when off');
   },
   'works under a strict content security policy': async (p, t) => {

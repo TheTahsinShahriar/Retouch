@@ -13,9 +13,11 @@ const waitFor = async (t, p, re, what) => { let s = ''; for (let i = 0; i < 120;
 async function fakeGoogle(t) {
   await t.sw.eval(async (b64) => {
     const list = [{ n: 'Wide One', c: 'Display', s: ['latin'], w: [400], i: false }, { n: 'Bangla Two', c: 'Sans Serif', s: ['bengali', 'latin'], w: [400, 700], i: false }];
-    await chrome.storage.local.set({ fontIndex: { at: Date.now(), list } });
+    await chrome.storage.local.set({ fontIndex: { at: Date.now(), list }, fontshareIndex: { at: Date.now(), list: [{ n: 'Share Three', c: 'Sans', s: ['latin'], src: 'fontshare', slug: 'share-three', w: [400, 700], i: true }] } });
     const box = await caches.open('fonts');
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    await box.put('https://cdn.fontshare.com/wf/a.woff2', new Response(bytes));
+    await box.put('https://api.fontshare.com/v2/css?f[]=share-three@400,401,700,701', new Response([['Share Three', 400], ['Share Three', 700], ['Other', 400]].map(([n, w]) => `@font-face { font-family: '${n}'; src: url('//cdn.fontshare.com/wf/a.woff2') format('woff2'), url('//cdn.fontshare.com/wf/a.ttf') format('truetype'); font-weight: ${w}; font-style: normal; }`).join('\n')));
     for (const [n, w] of [['Wide+One', '400'], ['Bangla+Two', '400;700']]) {
       const file = `https://fonts.gstatic.com/${n}.woff2`;
       await box.put(file, new Response(bytes));
@@ -46,6 +48,19 @@ await suite('site', {
     await t.ui(p, btn, 'Wide One'); await waitFor(t, p, /Has no Bangla letters/, 'report'); if (SHOTS) await p.shot(SHOTS + '/fonts-2.png');
     await t.ui(p, btn, 'Save'); await waitFor(t, p, /Now Wide One/, 'saved');
     eq((await t.rules()).fonts.map((f) => [f.from, f.to, f.on]), [['*', 'Wide One', true]]);
+  },
+  'Fontshare fonts and own files work too': async (p, t) => {
+    await fakeGoogle(t); const before = await textWidth(p); const wider = () => p.until((b) => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.card h2')); return Math.abs(r.getBoundingClientRect().width - b) > 3; }, before);
+    eq(await t.sw.eval(async () => (await Fonts.faces('Share Three', 'fontshare')).map((f) => [f.url, f.weight])), [['https://cdn.fontshare.com/wf/a.woff2', '1 550'], ['https://cdn.fontshare.com/wf/a.woff2', '551 1000']]);
+    await t.op({ op: 'fonts', key, fonts: [{ from: 'Georgia', to: 'Share Three', src: 'fontshare' }] }); await wider(); await t.op({ op: 'fonts', key, fonts: [] }); await t.sleep(200); eq(await textWidth(p), before);
+    await p.eval(() => { document.querySelector('.card p').append(' বাংলা'); });
+    await t.pick(p, 'fonts'); await waitFor(t, p, /Georgia/, 'overview'); await t.ui(p, btn, 'Georgia'); await waitFor(t, p, /Share Three/, 'list');
+    await t.ui(p, (b64) => { const x = new DataTransfer(); x.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'Some_File-Bold.ttf')); const f = __retouch.ui.root.querySelector('input[type=file]'); f.files = x.files; f.dispatchEvent(new Event('change')); }, readFileSync(FONT).toString('base64'));
+    const s = await waitFor(t, p, /Missing \d+ letters/, 'letters checked'); if (!/Impact|Comic/.test(s)) throw new Error('name inside the file: ' + s); if (SHOTS) await p.shot(SHOTS + '/fonts-own.png');
+    await t.ui(p, btn, 'Save'); await waitFor(t, p, /Now (Impact|Comic)/, 'saved'); eq((await t.rules()).fonts[0].src, 'mine');
+    await p.goto(t.site + '/'); await wider();
+    eq(await t.sw.eval(async () => Fonts.add(btoa('x'.repeat(200)), 'x.ttf').catch((e) => /isn’t a font/.test(e.message))), true);
+    const [f] = (await t.op({ op: 'myFonts' })).fonts; await t.op({ op: 'removeFont', family: f.n }); eq(await t.sw.eval(async () => Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith('ff:'))), []);
   },
   'a saved look can be used again': async (p, t) => {
     await t.op({ op: 'settings', patch: { looks: [{ name: 'Loud', css: { color: 'rgb(1, 2, 3)' }, raw: '' }] } });
@@ -78,9 +93,10 @@ await suite('site', {
     eq(/#000000/.test(s), false, 'the browser’s own input colour is left out');
   },
   ...(process.env.LIVE && {
-    'the real Google Fonts answers': async (p, t) => {
+    'the real Google Fonts and Fontshare answer': async (p, t) => {
       const r = await t.sw.eval(async () => { const l = await Fonts.list(); const f = await Fonts.faces('Hind Siliguri'); return [l.length > 1000, f.some((x) => /U\+09/.test(x.range)), (await Fonts.file(f[0].url)).data.length > 1000]; });
       eq(r, [true, true, true]);
+      eq(await t.sw.eval(async () => { const f = await Fonts.faces('Satoshi', 'fontshare'); return [f.length > 3, (await Fonts.file(f[0].url)).data.length > 1000]; }), [true, true]);
     },
   }),
 });

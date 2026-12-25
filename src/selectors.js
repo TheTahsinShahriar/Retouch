@@ -91,15 +91,17 @@
     return out.length > 1 && out.length <= 500 ? out : [];
   }
 
-  // CSS can't ask for a size, so this names the elements: whole groups by class where that fits,
-  // the rest one by one, as many as a rule can hold.
-  function sizeSelector(el) {
-    const list = sameSize(el), wanted = new Set(list), done = new Set(), out = [];
+  // CSS can't ask for a size, so this names the elements.
+  const sizeSelector = (el) => naming([el, ...sameSize(el)], () => true);
+
+  // Whole groups by class where that fits, the rest one by one, as many as a rule can hold.
+  function naming(list, counts) {
+    const wanted = new Set(list), done = new Set(), out = [];
     let room = 1900;
-    for (const x of [el, ...list]) {
+    for (const x of list) {
       if (done.has(x)) continue;
       const group = similar(x), whole = group && all(group);
-      const s = whole && whole.every((y) => wanted.has(y)) ? group : unique(x);
+      const s = whole && whole.every((y) => wanted.has(y) || !counts(y)) ? group : unique(x);
       if (s.length + 2 > room) break;
       room -= s.length + 2;
       out.push(s);
@@ -108,11 +110,33 @@
     return out.join(', ');
   }
 
+  // One selector for a list of elements that fits nothing else that counts. A class they share, or one
+  // that something around them shares, also fits the ones that show up later.
+  function cover(list, counts) {
+    const wanted = new Set(list);
+    const fits = (s) => { const m = all(s).filter(counts); return m.length >= list.length && m.every((x) => wanted.has(x)); };
+    const shared = (els) => (els.every(Boolean) ? classes(els[0]).filter((c) => els.every((x) => x.classList.contains(c))) : []);
+    const tags = [...new Set(list.map(tag))], own = shared(list);
+    const each = (end) => tags.map((t) => t + end).join(', ');
+    const tries = [...own.map((c) => each('.' + esc(c))), ...(own.length > 1 ? [each(own.map((c) => '.' + esc(c)).join(''))] : [])];
+    const found = tries.find(fits);
+    if (found) return found;
+    const ends = [...tries.slice(-1), each('')];
+    let up = list.map((x) => x.parentElement);
+    for (let i = 0; i < 7 && up.every((x) => x && x !== document.body); i++, up = up.map((x) => x.parentElement)) {
+      for (const c of shared(up)) for (const end of ends) {
+        const s = `.${esc(c)} :is(${end})`;
+        if (fits(s)) return s;
+      }
+    }
+    return naming(list, counts);
+  }
+
   function label(el) {
     const id = el.id && stableName(el.id) ? '#' + el.id : '';
     const cls = !id && classes(el)[0] ? '.' + classes(el)[0] : '';
     return el.localName + (id || cls);
   }
 
-  globalThis.RGSelect = { unique, similar, sameSize, sizeSelector, label, all, stableName };
+  globalThis.RGSelect = { unique, similar, sameSize, sizeSelector, cover, label, all, stableName };
 })();

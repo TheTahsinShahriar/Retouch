@@ -2,6 +2,6 @@
 import { share } from './helpers.mjs';
 
 const browser = await share();
-for (const s of ['engine', 'picker', 'pages', 'site', 'look']) await import(`./${s}.test.mjs`);
+for (const s of ['engine', 'picker', 'pages', 'site', 'look', 'parts']) await import(`./${s}.test.mjs`);
 await browser.close();
 process.exit();
