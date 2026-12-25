@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Retouch",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Hide, edit and restyle anything on any website. Change its colours and fonts, or make it pure black.",
   "minimum_chrome_version": "120",
   "permissions": ["storage", "unlimitedStorage", "scripting", "tabs", "contextMenus", "declarativeNetRequest", "favicon"],

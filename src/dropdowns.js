@@ -99,7 +99,7 @@
       shown.unobserve(el);
       under.set(el, hex(behind(el.parentElement || el)));
       const made = maker && !here ? maker(el) : look(el, site);
-      made.css['font-size'] = getComputedStyle(el).fontSize;
+      Object.assign(made.css, { 'font-size': getComputedStyle(el).fontSize, 'white-space': 'nowrap', overflow: 'hidden' });
       const id = JSON.stringify(made);
       if (!looks.has(id)) looks.set(id, { n: looks.size, made });
       found.push([el, looks.get(id).n, b.width, b.height]);
