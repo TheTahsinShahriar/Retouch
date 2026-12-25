@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Retouch</title>
+  <link rel="icon" href="../icons/icon32.png">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="dashboard.css">
+  <script src="shared.js"></script>
+  <script src="ui.js"></script>
+</head>
+<body>
+  <aside>
+    <div class="brand"><span id="mark"></span><b>Retouch</b></div>
+    <input type="search" id="search" placeholder="Find a site or change" aria-label="Find a site or change">
+    <nav id="sites" aria-label="Sites"></nav>
+    <button class="btn" id="settings"></button>
+  </aside>
+  <main id="main"></main>
+  <div id="toast" role="status" hidden></div>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+  <dialog id="dialog"></dialog>
+  <script src="dashboard.js"></script>
+</body>
+</html>

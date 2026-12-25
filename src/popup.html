@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Retouch</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="popup.css">
+  <script src="shared.js"></script>
+  <script src="ui.js"></script>
+</head>
+<body>
+  <header>
+    <span id="mark"></span>
+    <div class="site">
+      <h1 id="host">Retouch</h1>
+      <p id="status"></p>
+    </div>
+    <label class="switch" id="power" title="Turn Retouch on or off for this site"><input type="checkbox" id="on" aria-label="Retouch on this site"><i></i></label>
+  </header>
+  <main id="main" hidden>
+    <div class="tools" id="tools"></div>
+    <div class="extras group">
+      <button class="btn" id="fonts"></button>
+      <button class="btn" id="icons"></button>
+      <button class="btn" id="info"></button>
+      <button class="btn" id="tweaks"></button>
+    </div>
+    <label class="dark group"><b id="moon"></b><span>Pure black</span><span class="switch"><input type="checkbox" id="black"><i></i></span></label>
+    <p class="hint" id="darkhint" hidden></p>
+    <div class="collect" id="collect" hidden><span id="collected"></span><button class="btn" id="stop">Stop</button></div>
+    <button class="btn unlock" id="unlock" hidden></button>
+    <div class="strip" id="strip"></div>
+    <input id="search" type="search" placeholder="Find a change" aria-label="Find a change" hidden>
+    <ul id="rules" class="group"></ul>
+    <p class="empty" id="empty" hidden>Nothing changed here yet. Choose a tool, then click anything on the page.</p>
+  </main>
+  <p class="empty" id="blocked" hidden></p>
+  <footer>
+    <button class="ib" id="undo"></button>
+    <button class="ib" id="redo"></button>
+    <button class="btn" id="peek" title="Hold to see the page without your changes"></button>
+    <span></span>
+    <button class="btn" id="manage"></button>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>
